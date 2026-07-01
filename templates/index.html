@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 颜值打分器</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: #0a0a1a;
+  color: #e0e0e0;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+.bg-glow {
+  position: fixed; top: -50%; left: -50%; width: 200%; height: 200%;
+  background: radial-gradient(circle at 30% 40%, rgba(99, 102, 241, 0.08) 0%, transparent 50%),
+              radial-gradient(circle at 70% 60%, rgba(236, 72, 153, 0.08) 0%, transparent 50%);
+  z-index: 0; animation: bgFloat 20s ease-in-out infinite alternate;
+}
+@keyframes bgFloat { to { transform: translate(5%, -3%) rotate(2deg); } }
+
+.container { position: relative; z-index: 1; max-width: 900px; margin: 0 auto; padding: 30px 20px; }
+
+header { text-align: center; margin-bottom: 40px; }
+header h1 {
+  font-size: 2.5em; font-weight: 700;
+  background: linear-gradient(135deg, #6366f1, #ec4899, #f59e0b);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+header p { color: #888; margin-top: 8px; font-size: 1.05em; }
+
+.input-section {
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 20px; padding: 30px; margin-bottom: 30px;
+  backdrop-filter: blur(10px);
+}
+.pk-hint {
+  text-align: center; margin-bottom: 16px; padding: 10px;
+  background: rgba(236,72,153,0.1); border: 1px solid rgba(236,72,153,0.2);
+  border-radius: 12px; color: #f0abfc; font-size: 0.95em; display: none;
+}
+
+.tabs { display: flex; gap: 10px; margin-bottom: 24px; }
+.tab {
+  flex: 1; padding: 12px; text-align: center; border-radius: 12px; cursor: pointer;
+  background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+  transition: all 0.3s; font-size: 0.95em;
+}
+.tab.active { background: rgba(99, 102, 241, 0.2); border-color: #6366f1; color: #a5b4fc; }
+.tab:hover { background: rgba(99, 102, 241, 0.1); }
+
+.camera-area {
+  position: relative; border-radius: 16px; overflow: hidden;
+  background: #111; aspect-ratio: 4/3; margin-bottom: 16px;
+}
+#video, #canvas-preview { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 16px; }
+#canvas-preview { display: none; }
+#video.hidden { display: none; }
+
+.upload-area {
+  border: 2px dashed rgba(255,255,255,0.15); border-radius: 16px;
+  padding: 50px 20px; text-align: center; cursor: pointer; transition: all 0.3s;
+  display: none;
+}
+.upload-area:hover { border-color: #6366f1; background: rgba(99,102,241,0.05); }
+.upload-area .icon { font-size: 3em; margin-bottom: 12px; }
+.upload-area p { color: #888; }
+#file-input { display: none; }
+#upload-preview { max-width: 100%; max-height: 350px; border-radius: 16px; display: none; margin: 0 auto 16px; }
+
+.btn-row { display: flex; gap: 12px; }
+.btn {
+  flex: 1; padding: 14px 24px; border: none; border-radius: 14px; cursor: pointer;
+  font-size: 1em; font-weight: 600; transition: all 0.3s;
+}
+.btn-primary {
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: white; box-shadow: 0 4px 20px rgba(99,102,241,0.3);
+}
+.btn-primary:hover { transform: translateY(-2px); box-shadow: 0 6px 30px rgba(99,102,241,0.4); }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+.btn-secondary { background: rgba(255,255,255,0.08); color: #ccc; }
+.btn-secondary:hover { background: rgba(255,255,255,0.12); }
+.btn-pk {
+  background: linear-gradient(135deg, #ec4899, #f59e0b);
+  color: white; box-shadow: 0 4px 20px rgba(236,72,153,0.3);
+}
+.btn-pk:hover { transform: translateY(-2px); box-shadow: 0 6px 30px rgba(236,72,153,0.4); }
+
+.loading-overlay {
+  display: none; position: fixed; inset: 0; z-index: 100;
+  background: rgba(0,0,0,0.8); backdrop-filter: blur(8px);
+  flex-direction: column; align-items: center; justify-content: center;
+}
+.loading-overlay.active { display: flex; }
+.spinner {
+  width: 60px; height: 60px; border: 3px solid rgba(255,255,255,0.1);
+  border-top-color: #6366f1; border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading-text { margin-top: 20px; color: #a5b4fc; font-size: 1.1em; }
+
+.result-section { display: none; animation: fadeInUp 0.6s ease; }
+@keyframes fadeInUp { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
+
+.score-hero {
+  text-align: center; padding: 40px 20px; margin-bottom: 24px;
+  background: rgba(255,255,255,0.03); border-radius: 24px;
+  border: 1px solid rgba(255,255,255,0.06);
+}
+.score-number {
+  font-size: 6em; font-weight: 800; line-height: 1;
+  background: linear-gradient(135deg, #6366f1, #ec4899);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+}
+.score-label { font-size: 1.1em; color: #888; margin-top: 8px; }
+.style-tag {
+  display: inline-block; margin-top: 16px; padding: 8px 20px;
+  background: linear-gradient(135deg, rgba(99,102,241,0.2), rgba(236,72,153,0.2));
+  border: 1px solid rgba(99,102,241,0.3); border-radius: 30px;
+  font-size: 1em; color: #c4b5fd;
+}
+
+.dimensions {
+  display: grid; grid-template-columns: 1fr; gap: 14px;
+  background: rgba(255,255,255,0.03); border-radius: 20px; padding: 24px;
+  border: 1px solid rgba(255,255,255,0.06); margin-bottom: 24px;
+}
+.dim-item { display: flex; align-items: center; gap: 12px; }
+.dim-label { width: 100px; font-size: 0.9em; color: #aaa; text-align: right; flex-shrink: 0; }
+.dim-bar-bg {
+  flex: 1; height: 24px; background: rgba(255,255,255,0.06);
+  border-radius: 12px; overflow: hidden; position: relative;
+}
+.dim-bar {
+  height: 100%; border-radius: 12px; transition: width 1.5s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  width: 0;
+}
+.dim-score { width: 40px; font-size: 0.95em; font-weight: 700; text-align: left; }
+
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+.card {
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 16px; padding: 20px;
+}
+.card-title { font-size: 0.85em; color: #888; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px; }
+.card-content { font-size: 1em; line-height: 1.6; }
+.card.full-width { grid-column: 1 / -1; }
+
+.highlights { display: flex; flex-wrap: wrap; gap: 8px; }
+.highlight-tag {
+  padding: 6px 16px; background: rgba(99,102,241,0.15);
+  border: 1px solid rgba(99,102,241,0.25); border-radius: 20px;
+  font-size: 0.9em; color: #a5b4fc;
+}
+.celebrity-text { color: #f0abfc; font-size: 1.05em; }
+.fun-text { color: #d1d5db; font-size: 1em; line-height: 1.8; }
+
+.action-btns { display: flex; gap: 12px; margin-top: 10px; }
+.action-btns .btn { flex: 1; padding: 16px; border-radius: 16px; font-size: 1em; text-align: center; }
+
+/* === PK 对比页 === */
+.pk-section { display: none; animation: fadeInUp 0.6s ease; }
+
+.pk-winner-banner {
+  text-align: center; padding: 30px 20px; margin-bottom: 30px;
+  background: rgba(255,255,255,0.03); border-radius: 24px;
+  border: 1px solid rgba(255,255,255,0.06);
+}
+.pk-winner-banner .crown { font-size: 3em; animation: bounce 1s ease infinite; }
+@keyframes bounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+.pk-winner-text {
+  font-size: 1.8em; font-weight: 800; margin-top: 10px;
+  background: linear-gradient(135deg, #f59e0b, #ec4899);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+}
+.pk-winner-sub { color: #888; margin-top: 6px; font-size: 1em; }
+
+.pk-versus {
+  display: grid; grid-template-columns: 1fr auto 1fr; gap: 0; align-items: start; margin-bottom: 30px;
+}
+.pk-player {
+  background: rgba(255,255,255,0.03); border-radius: 20px; padding: 24px;
+  border: 1px solid rgba(255,255,255,0.06); text-align: center;
+}
+.pk-player.winner { border-color: rgba(245,158,11,0.4); box-shadow: 0 0 30px rgba(245,158,11,0.1); }
+.pk-player-label {
+  font-size: 0.85em; color: #888; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 12px;
+}
+.pk-player-photo {
+  width: 120px; height: 120px; border-radius: 50%; object-fit: cover;
+  margin: 0 auto 16px; display: block;
+  border: 3px solid rgba(255,255,255,0.1);
+}
+.pk-player.winner .pk-player-photo { border-color: #f59e0b; }
+.pk-player-score {
+  font-size: 3.5em; font-weight: 800; line-height: 1;
+}
+.pk-player-tag {
+  display: inline-block; margin-top: 10px; padding: 5px 14px;
+  background: rgba(255,255,255,0.06); border-radius: 20px;
+  font-size: 0.85em; color: #a5b4fc;
+}
+
+.pk-vs-icon {
+  display: flex; align-items: center; justify-content: center;
+  font-size: 2em; font-weight: 900; color: #ec4899;
+  padding: 0 16px; align-self: center; margin-top: 60px;
+  text-shadow: 0 0 20px rgba(236,72,153,0.5);
+}
+
+.pk-dim-compare {
+  background: rgba(255,255,255,0.03); border-radius: 20px; padding: 24px;
+  border: 1px solid rgba(255,255,255,0.06); margin-bottom: 24px;
+}
+.pk-dim-compare h3 { font-size: 1em; color: #888; margin-bottom: 16px; text-align: center; }
+.pk-dim-row {
+  display: grid; grid-template-columns: 50px 1fr auto 1fr 50px;
+  gap: 8px; align-items: center; margin-bottom: 12px;
+}
+.pk-dim-score { font-size: 0.9em; font-weight: 700; }
+.pk-dim-score.left { text-align: right; }
+.pk-dim-score.right { text-align: left; }
+.pk-dim-score.higher { color: #f59e0b; }
+.pk-dim-bar-left {
+  height: 20px; border-radius: 10px; background: rgba(255,255,255,0.06);
+  overflow: hidden; direction: rtl;
+}
+.pk-dim-bar-right {
+  height: 20px; border-radius: 10px; background: rgba(255,255,255,0.06);
+  overflow: hidden;
+}
+.pk-dim-fill {
+  height: 100%; border-radius: 10px;
+  transition: width 1.5s cubic-bezier(0.25, 0.46, 0.45, 0.94); width: 0;
+}
+.pk-dim-fill.blue { background: linear-gradient(90deg, #6366f1, #818cf8); }
+.pk-dim-fill.pink { background: linear-gradient(90deg, #ec4899, #f472b6); }
+.pk-dim-name { text-align: center; font-size: 0.8em; color: #aaa; }
+
+.pk-comments {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px;
+}
+.pk-comment-card {
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 16px; padding: 20px;
+}
+.pk-comment-card .card-title { font-size: 0.85em; color: #888; margin-bottom: 10px; }
+.pk-comment-card .celebrity { color: #f0abfc; margin-bottom: 8px; font-size: 0.95em; }
+.pk-comment-card .comment { color: #d1d5db; font-size: 0.9em; line-height: 1.6; }
+
+@media (max-width: 600px) {
+  header h1 { font-size: 1.8em; }
+  .score-number { font-size: 4em; }
+  .cards, .pk-comments { grid-template-columns: 1fr; }
+  .dim-label { width: 80px; font-size: 0.8em; }
+  .pk-versus { grid-template-columns: 1fr; gap: 0; }
+  .pk-vs-icon { margin: 12px 0; font-size: 1.5em; }
+  .pk-player-score { font-size: 2.5em; }
+  .pk-dim-row { grid-template-columns: 35px 1fr auto 1fr 35px; }
+}
+</style>
+</head>
+<body>
+<div class="bg-glow"></div>
+
+<div class="container">
+  <header>
+    <h1>AI 颜值打分器</h1>
+    <p>上传照片或拍一张，AI 为你的颜值打分</p>
+  </header>
+
+  <!-- 输入区 -->
+  <div class="input-section" id="input-section">
+    <div class="pk-hint" id="pk-hint">🔥 好友 PK 模式 — 现在轮到挑战者上传照片了！</div>
+    <div class="tabs">
+      <div class="tab active" onclick="switchTab('camera')">📷 摄像头拍照</div>
+      <div class="tab" onclick="switchTab('upload')">📁 上传照片</div>
+    </div>
+    <div id="camera-panel">
+      <div class="camera-area">
+        <video id="video" autoplay playsinline></video>
+        <canvas id="canvas-preview"></canvas>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="capturePhoto()">📸 拍照</button>
+        <button class="btn btn-primary" id="analyze-btn-cam" onclick="analyze()" disabled>开始分析</button>
+      </div>
+    </div>
+    <div id="upload-panel" style="display:none;">
+      <div class="upload-area" id="upload-area" onclick="document.getElementById('file-input').click()">
+        <div class="icon">📂</div>
+        <p>点击选择照片，或将照片拖拽到这里</p>
+      </div>
+      <input type="file" id="file-input" accept="image/*" onchange="handleFile(event)">
+      <img id="upload-preview" />
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="resetUpload()">重新选择</button>
+        <button class="btn btn-primary" id="analyze-btn-upload" onclick="analyze()" disabled>开始分析</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 单人结果页 -->
+  <div class="result-section" id="result-section">
+    <div class="score-hero">
+      <div class="score-number" id="score-number">0</div>
+      <div class="score-label">综合颜值评分</div>
+      <div class="style-tag" id="style-tag"></div>
+    </div>
+    <div class="dimensions" id="dimensions"></div>
+    <div class="cards">
+      <div class="card">
+        <div class="card-title">🌟 明星相似度</div>
+        <div class="card-content celebrity-text" id="celebrity-match"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">✨ 颜值亮点</div>
+        <div class="card-content highlights" id="highlights"></div>
+      </div>
+      <div class="card full-width">
+        <div class="card-title">💬 趣味点评</div>
+        <div class="card-content fun-text" id="fun-comment"></div>
+      </div>
+    </div>
+    <div class="action-btns">
+      <button class="btn btn-pk" onclick="startPK()">⚔️ 邀请好友 PK</button>
+      <button class="btn btn-secondary" onclick="retry()">🔄 再来一次</button>
+    </div>
+  </div>
+
+  <!-- PK 对比页 -->
+  <div class="pk-section" id="pk-section">
+    <div class="pk-winner-banner" id="pk-winner-banner">
+      <div class="crown">👑</div>
+      <div class="pk-winner-text" id="pk-winner-text"></div>
+      <div class="pk-winner-sub" id="pk-winner-sub"></div>
+    </div>
+
+    <div class="pk-versus">
+      <div class="pk-player" id="pk-player-1">
+        <div class="pk-player-label">🅰️ 玩家一</div>
+        <canvas class="pk-player-photo" id="pk-photo-1" width="120" height="120"></canvas>
+        <div class="pk-player-score" id="pk-score-1" style="color:#818cf8;">0</div>
+        <div class="pk-player-tag" id="pk-tag-1"></div>
+      </div>
+      <div class="pk-vs-icon">VS</div>
+      <div class="pk-player" id="pk-player-2">
+        <div class="pk-player-label">🅱️ 玩家二</div>
+        <canvas class="pk-player-photo" id="pk-photo-2" width="120" height="120"></canvas>
+        <div class="pk-player-score" id="pk-score-2" style="color:#f472b6;">0</div>
+        <div class="pk-player-tag" id="pk-tag-2"></div>
+      </div>
+    </div>
+
+    <div class="pk-dim-compare" id="pk-dim-compare">
+      <h3>📊 五维度对比</h3>
+      <div id="pk-dim-rows"></div>
+    </div>
+
+    <div class="pk-comments">
+      <div class="pk-comment-card">
+        <div class="card-title">🅰️ 玩家一点评</div>
+        <div class="celebrity" id="pk-celeb-1"></div>
+        <div class="comment" id="pk-comment-1"></div>
+      </div>
+      <div class="pk-comment-card">
+        <div class="card-title">🅱️ 玩家二点评</div>
+        <div class="celebrity" id="pk-celeb-2"></div>
+        <div class="comment" id="pk-comment-2"></div>
+      </div>
+    </div>
+
+    <div class="action-btns">
+      <button class="btn btn-pk" onclick="retry()">🔄 重新开始</button>
+    </div>
+  </div>
+</div>
+
+<div class="loading-overlay" id="loading">
+  <div class="spinner"></div>
+  <div class="loading-text" id="loading-text">AI 正在分析你的颜值...</div>
+</div>
+
+<canvas id="capture-canvas" style="display:none;"></canvas>
+
+<script>
+let currentTab = 'camera';
+let capturedImage = null;
+let capturedImageDataUrl = null;
+let stream = null;
+
+let pkMode = false;
+let player1Result = null;
+let player1Photo = null;
+
+async function initCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } });
+    document.getElementById('video').srcObject = stream;
+  } catch (e) {
+    console.log('Camera not available');
+  }
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  capturedImage = null;
+  capturedImageDataUrl = null;
+  document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', (i === 0 && tab === 'camera') || (i === 1 && tab === 'upload')));
+  document.getElementById('camera-panel').style.display = tab === 'camera' ? '' : 'none';
+  document.getElementById('upload-panel').style.display = tab === 'upload' ? '' : 'none';
+  document.getElementById('analyze-btn-cam').disabled = true;
+  document.getElementById('analyze-btn-upload').disabled = true;
+
+  if (tab === 'camera') {
+    document.getElementById('video').classList.remove('hidden');
+    document.getElementById('canvas-preview').style.display = 'none';
+    initCamera();
+  } else {
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    document.getElementById('upload-area').style.display = '';
+    document.getElementById('upload-preview').style.display = 'none';
+  }
+}
+
+function capturePhoto() {
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('capture-canvas');
+  const preview = document.getElementById('canvas-preview');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+  capturedImage = dataUrl.split(',')[1];
+  capturedImageDataUrl = dataUrl;
+
+  preview.width = canvas.width;
+  preview.height = canvas.height;
+  preview.getContext('2d').drawImage(canvas, 0, 0);
+  preview.style.display = 'block';
+  video.classList.add('hidden');
+  document.getElementById('analyze-btn-cam').disabled = false;
+}
+
+function handleFile(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    const img = document.getElementById('upload-preview');
+    img.src = ev.target.result;
+    img.style.display = 'block';
+    document.getElementById('upload-area').style.display = 'none';
+    capturedImage = ev.target.result.split(',')[1];
+    capturedImageDataUrl = ev.target.result;
+    document.getElementById('analyze-btn-upload').disabled = false;
+  };
+  reader.readAsDataURL(file);
+}
+
+function resetUpload() {
+  document.getElementById('upload-preview').style.display = 'none';
+  document.getElementById('upload-area').style.display = '';
+  document.getElementById('file-input').value = '';
+  document.getElementById('analyze-btn-upload').disabled = true;
+  capturedImage = null;
+  capturedImageDataUrl = null;
+}
+
+async function analyze() {
+  if (!capturedImage) return;
+  const loadingText = document.getElementById('loading-text');
+  loadingText.textContent = pkMode ? 'AI 正在分析挑战者的颜值...' : 'AI 正在分析你的颜值...';
+  document.getElementById('loading').classList.add('active');
+
+  try {
+    const resp = await fetch('/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: capturedImage })
+    });
+    const data = await resp.json();
+    if (data.error) { alert(data.error); return; }
+
+    if (pkMode) {
+      showPKResult(data, capturedImageDataUrl);
+    } else {
+      player1Photo = capturedImageDataUrl;
+      showResult(data);
+    }
+  } catch (e) {
+    alert('分析请求失败: ' + e.message);
+  } finally {
+    document.getElementById('loading').classList.remove('active');
+  }
+}
+
+function showResult(data) {
+  player1Result = data;
+  document.getElementById('input-section').style.display = 'none';
+  document.getElementById('result-section').style.display = 'block';
+
+  animateScore('score-number', data.total_score || 0);
+  document.getElementById('style-tag').textContent = data.style_tag || '';
+  document.getElementById('celebrity-match').textContent = data.celebrity_match || '';
+  document.getElementById('fun-comment').textContent = data.fun_comment || '';
+
+  const hl = document.getElementById('highlights');
+  hl.innerHTML = '';
+  (data.highlights || []).forEach(h => {
+    const span = document.createElement('span');
+    span.className = 'highlight-tag';
+    span.textContent = h;
+    hl.appendChild(span);
+  });
+
+  const colors = ['#6366f1', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981'];
+  const dims = document.getElementById('dimensions');
+  dims.innerHTML = '';
+  Object.entries(data.dimensions || {}).forEach(([label, score], i) => {
+    const color = colors[i % colors.length];
+    const item = document.createElement('div');
+    item.className = 'dim-item';
+    item.innerHTML = `
+      <div class="dim-label">${label}</div>
+      <div class="dim-bar-bg"><div class="dim-bar" style="background:${color};" data-width="${score}%"></div></div>
+      <div class="dim-score" style="color:${color};">${score}</div>`;
+    dims.appendChild(item);
+  });
+  requestAnimationFrame(() => {
+    document.querySelectorAll('.dim-bar').forEach(bar => { bar.style.width = bar.dataset.width; });
+  });
+}
+
+function startPK() {
+  pkMode = true;
+  capturedImage = null;
+  capturedImageDataUrl = null;
+  document.getElementById('result-section').style.display = 'none';
+  document.getElementById('input-section').style.display = 'block';
+  document.getElementById('pk-hint').style.display = 'block';
+  document.getElementById('analyze-btn-cam').disabled = true;
+  document.getElementById('analyze-btn-upload').disabled = true;
+
+  if (currentTab === 'camera') {
+    document.getElementById('video').classList.remove('hidden');
+    document.getElementById('canvas-preview').style.display = 'none';
+    initCamera();
+  } else {
+    resetUpload();
+  }
+}
+
+function showPKResult(player2Data, player2Photo) {
+  document.getElementById('input-section').style.display = 'none';
+  document.getElementById('result-section').style.display = 'none';
+  document.getElementById('pk-section').style.display = 'block';
+  document.getElementById('pk-hint').style.display = 'none';
+
+  const p1 = player1Result;
+  const p2 = player2Data;
+  const s1 = p1.total_score || 0;
+  const s2 = p2.total_score || 0;
+
+  drawPhoto('pk-photo-1', player1Photo);
+  drawPhoto('pk-photo-2', player2Photo);
+
+  animateScore('pk-score-1', s1);
+  animateScore('pk-score-2', s2);
+
+  document.getElementById('pk-tag-1').textContent = p1.style_tag || '';
+  document.getElementById('pk-tag-2').textContent = p2.style_tag || '';
+
+  const diff = Math.abs(s1 - s2);
+  const banner = document.getElementById('pk-winner-banner');
+  const p1El = document.getElementById('pk-player-1');
+  const p2El = document.getElementById('pk-player-2');
+  p1El.classList.remove('winner');
+  p2El.classList.remove('winner');
+
+  if (s1 > s2) {
+    document.getElementById('pk-winner-text').textContent = '🅰️ 玩家一 胜出！';
+    document.getElementById('pk-winner-sub').textContent = `领先 ${diff} 分，颜值碾压！`;
+    p1El.classList.add('winner');
+  } else if (s2 > s1) {
+    document.getElementById('pk-winner-text').textContent = '🅱️ 玩家二 胜出！';
+    document.getElementById('pk-winner-sub').textContent = `领先 ${diff} 分，后来居上！`;
+    p2El.classList.add('winner');
+  } else {
+    document.getElementById('pk-winner-text').textContent = '🤝 势均力敌！';
+    document.getElementById('pk-winner-sub').textContent = '颜值不分伯仲，各有千秋！';
+  }
+
+  const dimRows = document.getElementById('pk-dim-rows');
+  dimRows.innerHTML = '';
+  const d1 = p1.dimensions || {};
+  const d2 = p2.dimensions || {};
+  const allKeys = [...new Set([...Object.keys(d1), ...Object.keys(d2)])];
+  allKeys.forEach(key => {
+    const v1 = d1[key] || 0;
+    const v2 = d2[key] || 0;
+    const row = document.createElement('div');
+    row.className = 'pk-dim-row';
+    row.innerHTML = `
+      <div class="pk-dim-score left ${v1 >= v2 ? 'higher' : ''}">${v1}</div>
+      <div class="pk-dim-bar-left"><div class="pk-dim-fill blue" data-width="${v1}%"></div></div>
+      <div class="pk-dim-name">${key}</div>
+      <div class="pk-dim-bar-right"><div class="pk-dim-fill pink" data-width="${v2}%"></div></div>
+      <div class="pk-dim-score right ${v2 >= v1 ? 'higher' : ''}">${v2}</div>`;
+    dimRows.appendChild(row);
+  });
+
+  document.getElementById('pk-celeb-1').textContent = '🌟 ' + (p1.celebrity_match || '');
+  document.getElementById('pk-celeb-2').textContent = '🌟 ' + (p2.celebrity_match || '');
+  document.getElementById('pk-comment-1').textContent = p1.fun_comment || '';
+  document.getElementById('pk-comment-2').textContent = p2.fun_comment || '';
+
+  requestAnimationFrame(() => {
+    document.querySelectorAll('.pk-dim-fill').forEach(bar => { bar.style.width = bar.dataset.width; });
+  });
+}
+
+function drawPhoto(canvasId, dataUrl) {
+  if (!dataUrl) return;
+  const canvas = document.getElementById(canvasId);
+  const ctx = canvas.getContext('2d');
+  const img = new Image();
+  img.onload = function() {
+    const size = 120;
+    const scale = Math.max(size / img.width, size / img.height);
+    const w = img.width * scale;
+    const h = img.height * scale;
+    ctx.beginPath();
+    ctx.arc(60, 60, 60, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+  };
+  img.src = dataUrl;
+}
+
+function animateScore(elId, target) {
+  const el = document.getElementById(elId);
+  const duration = 1500;
+  const start = performance.now();
+  function tick(now) {
+    const progress = Math.min((now - start) / duration, 1);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    el.textContent = Math.round(eased * target);
+    if (progress < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+function retry() {
+  pkMode = false;
+  player1Result = null;
+  player1Photo = null;
+  capturedImage = null;
+  capturedImageDataUrl = null;
+  document.getElementById('result-section').style.display = 'none';
+  document.getElementById('pk-section').style.display = 'none';
+  document.getElementById('input-section').style.display = 'block';
+  document.getElementById('pk-hint').style.display = 'none';
+  document.getElementById('analyze-btn-cam').disabled = true;
+  document.getElementById('analyze-btn-upload').disabled = true;
+
+  if (currentTab === 'camera') {
+    document.getElementById('video').classList.remove('hidden');
+    document.getElementById('canvas-preview').style.display = 'none';
+    initCamera();
+  } else {
+    resetUpload();
+  }
+}
+
+const ua = document.getElementById('upload-area');
+if (ua) {
+  ua.addEventListener('dragover', e => { e.preventDefault(); ua.style.borderColor = '#6366f1'; });
+  ua.addEventListener('dragleave', () => { ua.style.borderColor = ''; });
+  ua.addEventListener('drop', e => {
+    e.preventDefault(); ua.style.borderColor = '';
+    const file = e.dataTransfer.files[0];
+    if (file && file.type.startsWith('image/')) {
+      const input = document.getElementById('file-input');
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      input.files = dt.files;
+      handleFile({ target: input });
+    }
+  });
+}
+
+initCamera();
+</script>
+</body>
+</html>
